@@ -1,6 +1,7 @@
 package nostr
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 
@@ -38,12 +39,16 @@ func (n Nostr) Handle(writer http.ResponseWriter, request *http.Request) {
 			return
 		}
 		if user.Settings.Nostr.PubKey != "" {
-			data := []byte(fmt.Sprintf(`{
-  "names":{
-    "%s":"%s"
-  }
-}
-`, username, user.Settings.Nostr.PubKey))
+			// json.Marshal escapes both values: the name comes from the
+			// query and keys stored before validation may hold anything
+			data, err := json.Marshal(map[string]map[string]string{
+				"names": {username: user.Settings.Nostr.PubKey},
+			})
+			if err != nil {
+				api.NotFoundHandler(writer, err)
+				return
+			}
+			writer.Header().Set("Content-Type", "application/json")
 			_, err = writer.Write(data)
 			if err != nil {
 				log.Errorf("[NostrNip05] Failed responding to user %s", username)

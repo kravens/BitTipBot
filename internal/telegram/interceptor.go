@@ -230,13 +230,15 @@ const photoTag = "<Photo>"
 
 // redactSecrets replaces words that can carry a secret before a message is
 // logged: nostr private keys, bech32 LNURLs (a withdraw LNURL holds its k1)
-// and URLs with a k1 parameter.
+// URLs with a k1 parameter and cashu tokens (cashuA/cashuB are bearer
+// ecash: whoever has the string can redeem it).
 func redactSecrets(text string) string {
 	words := strings.Fields(text)
 	for i, word := range words {
 		w := strings.ToLower(word)
 		if strings.HasPrefix(w, "nsec1") || strings.Contains(w, "lnurl1") ||
-			strings.HasPrefix(w, "lnurlw:") || strings.Contains(w, "k1=") {
+			strings.HasPrefix(w, "lnurlw:") || strings.Contains(w, "k1=") ||
+			strings.Contains(w, "cashua") || strings.Contains(w, "cashub") {
 			words[i] = "[redacted]"
 		}
 	}

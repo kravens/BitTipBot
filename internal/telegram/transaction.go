@@ -78,7 +78,7 @@ func (t *Transaction) Send() (success bool, err error) {
 	// save transaction to db
 	tx := t.Bot.DB.Transactions.Save(t)
 	if tx.Error != nil {
-		errMsg := fmt.Sprintf("Error: Could not log transaction: %s", err.Error())
+		errMsg := fmt.Sprintf("Error: Could not log transaction: %s", tx.Error.Error())
 		log.Errorln(errMsg)
 	}
 	return success, err
@@ -134,19 +134,14 @@ func (t *Transaction) SendTransaction(bot *TipBot, from *lnbits.User, to *lnbits
 		return false, err
 	}
 
-	// check if fromUser has balance
-	_, err = bot.GetUserBalance(from)
-	if err != nil {
-		errmsg := fmt.Sprintf("could not get balance of user %s", fromUserStr)
-		log.Errorln(errmsg)
-		return false, err
+	// The payment went through. Refreshing the stored balances is best
+	// effort: a failure here must not report the payment as failed.
+	if _, err := bot.GetUserBalance(from); err != nil {
+		log.Errorf("could not get balance of user %s: %v", fromUserStr, err)
 	}
-	_, err = bot.GetUserBalance(to)
-	if err != nil {
-		errmsg := fmt.Sprintf("could not get balance of user %s", fromUserStr)
-		log.Errorln(errmsg)
-		return false, err
+	if _, err := bot.GetUserBalance(to); err != nil {
+		log.Errorf("could not get balance of user %s: %v", toUserStr, err)
 	}
 
-	return true, err
+	return true, nil
 }

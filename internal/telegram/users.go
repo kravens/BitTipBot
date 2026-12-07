@@ -93,13 +93,17 @@ func (bot *TipBot) GetUserBalance(user *lnbits.User) (amount int64, err error) {
 		return
 	}
 
-	// Only update the balance field — never overwrite the wallet keys with the
-	// partial response from /api/v1/wallet (which does not return inkey/adminkey).
+	// Write only the balance column. The user passed in may be an old copy
+	// (stored in an invoice event, a faucet or a ticket), and saving the whole
+	// row would bring back its old username, state and settings.
 	user.Wallet.Balance = wallet.Balance
-
-	err = UpdateUserRecord(user, *bot)
-	if err != nil {
-		return
+	if bot.DB != nil && bot.DB.Users != nil && user.Name != "" {
+		tx := bot.DB.Users.Model(&lnbits.User{}).Where("name = ?", user.Name).
+			Update("wallet_balance", wallet.Balance)
+		if tx.Error != nil {
+			err = tx.Error
+			return
+		}
 	}
 	// msat to sat
 	amount = int64(wallet.Balance) / 1000

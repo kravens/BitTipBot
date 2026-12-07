@@ -2,11 +2,13 @@ package telegram
 
 import (
 	"context"
+	"encoding/hex"
 	"fmt"
 	"strings"
 	"time"
 
 	"github.com/LightningTipBot/LightningTipBot/internal"
+	"github.com/LightningTipBot/LightningTipBot/internal/lnbits"
 	"github.com/LightningTipBot/LightningTipBot/internal/netguard"
 	"github.com/LightningTipBot/LightningTipBot/internal/telegram/intercept"
 	"github.com/gorilla/websocket"
@@ -23,6 +25,7 @@ var (
 	nostrAddedMessage           = "✅ *Nostr pubkey added.*"
 	nostrPrivateKeyErrorMessage = "🚫 This is not your public key but your private key! Very dangerous! Try again with your npub..."
 	nostrPublicKeyErrorMessage  = "🚫 There was an error decoding your public key."
+	nostrPubkeyTakenMessage     = "🚫 This public key is already registered by another user."
 )
 
 // maxRequestedRelays caps the relays taken from a zap request, so they can't
@@ -178,10 +181,28 @@ func (bot *TipBot) addNostrPubkeyHandler(ctx intercept.Context) (intercept.Conte
 		}
 		nostrKeyInput = pubkey.(string)
 	}
+	nostrKeyInput, ok := normalizeNostrPubkey(nostrKeyInput)
+	if !ok {
+		bot.trySendMessage(ctx.Message().Sender, nostrPublicKeyErrorMessage)
+		return ctx, fmt.Errorf("invalid nostr pubkey")
+	}
 
 	user, err := GetLnbitsUserWithSettings(m.Sender, *bot)
 	if err != nil {
 		return ctx, err
+	}
+	// A key belongs to one user. The LNURL server signs zap receipts for the
+	// key a user registered, so a second user with the same key could get
+	// receipts that name the first one.
+	var n int64
+	tx := bot.DB.Users.Model(&lnbits.Settings{}).
+		Where("nostr_pub_key = ? COLLATE NOCASE AND id <> ?", nostrKeyInput, user.ID).Count(&n)
+	if tx.Error != nil {
+		return ctx, tx.Error
+	}
+	if n > 0 {
+		bot.trySendMessage(ctx.Message().Sender, nostrPubkeyTakenMessage)
+		return ctx, fmt.Errorf("nostr pubkey already registered by another user")
 	}
 	// save node in db
 	user.Settings.Nostr.PubKey = nostrKeyInput
@@ -226,4 +247,17 @@ func (bot *TipBot) getNostrHandler(ctx intercept.Context) (intercept.Context, er
 	}
 
 	return ctx, nil
+}
+
+// normalizeNostrPubkey returns the key as 64 lowercase hex characters, the
+// form nostr uses for public keys, and false for anything else.
+func normalizeNostrPubkey(key string) (string, bool) {
+	key = strings.ToLower(key)
+	if len(key) != 64 {
+		return "", false
+	}
+	if _, err := hex.DecodeString(key); err != nil {
+		return "", false
+	}
+	return key, true
 }
