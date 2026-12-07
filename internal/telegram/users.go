@@ -77,9 +77,7 @@ func (bot *TipBot) GetUserBalance(user *lnbits.User) (amount int64, err error) {
 
 	// Guard: never attempt to fetch balance with an empty invoice key.
 	// An empty Inkey means the user object is incomplete (e.g. loaded from a
-	// partial cache entry). Proceeding would cause LNbits to return "No Api Key
-	// provided" and the subsequent UpdateUserRecord call would overwrite the
-	// wallet keys stored in the DB with empty strings, breaking the account.
+	// partial cache entry) and LNbits would return "No Api Key provided".
 	if user.Wallet.Inkey == "" {
 		log.Warnf("[GetUserBalance] Skipping balance fetch for %s: wallet Inkey is empty (incomplete user object)",
 			GetUserStr(user.Telegram))
@@ -93,28 +91,24 @@ func (bot *TipBot) GetUserBalance(user *lnbits.User) (amount int64, err error) {
 		return
 	}
 
-	// Write only the balance column. The user passed in may be an old copy
-	// (stored in an invoice event, a faucet or a ticket), and saving the whole
-	// row would bring back its old username, state and settings.
 	user.Wallet.Balance = wallet.Balance
-	if bot.DB != nil && bot.DB.Users != nil && user.Name != "" {
-		tx := bot.DB.Users.Model(&lnbits.User{}).Where("name = ?", user.Name).
-			Update("wallet_balance", wallet.Balance)
-		if tx.Error != nil {
-			err = tx.Error
-			return
-		}
+	if dbErr := UpdateUserBalance(user.Name, wallet.Balance, *bot); dbErr != nil {
+		// Storing wallet_balance in SQLite is advisory (the bot reads live
+		// balances from LNbits/cache), so a DB error must not fail the lookup.
+		log.Warnf("[GetUserBalance] could not persist balance for %s: %v", GetUserStr(user.Telegram), dbErr)
 	}
 	// msat to sat
 	amount = int64(wallet.Balance) / 1000
 	log.Debugf("[GetUserBalance] %s's balance: %d sat\n", GetUserStr(user.Telegram), amount)
 
 	// update user balance in cache
-	bot.Cache.Set(
-		fmt.Sprintf("%s_balance", user.Name),
-		amount,
-		&store.Options{Expiration: 1 * time.Hour},
-	)
+	if user.Name != "" && bot.Cache.GoCacheStore != nil {
+		bot.Cache.Set(
+			fmt.Sprintf("%s_balance", user.Name),
+			amount,
+			&store.Options{Expiration: 1 * time.Hour},
+		)
+	}
 	return
 }
 

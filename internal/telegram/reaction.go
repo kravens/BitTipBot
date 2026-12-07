@@ -17,12 +17,6 @@ import (
 // It determines which emoji was added, looks up reactor and message author,
 // and executes a tip if the reactor has configured a reaction amount.
 func (bot *TipBot) handleReaction(reaction gjson.Result) {
-	// runs in its own goroutine: a panic here would take the whole bot down
-	defer func() {
-		if r := recover(); r != nil {
-			log.Errorf("[handleReaction] panic: %v", r)
-		}
-	}()
 	chatID := reaction.Get("chat.id").Int()
 	messageID := reaction.Get("message_id").Int()
 	reactorID := reaction.Get("user.id").Int()

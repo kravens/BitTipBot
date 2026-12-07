@@ -1,7 +1,6 @@
 package nostr
 
 import (
-	"encoding/json"
 	"fmt"
 	"net/http"
 
@@ -11,6 +10,10 @@ import (
 	"github.com/prometheus/common/log"
 	"gorm.io/gorm"
 )
+
+type nip05Response struct {
+	Names map[string]string `json:"names"`
+}
 
 type Nostr struct {
 	database *gorm.DB
@@ -39,19 +42,13 @@ func (n Nostr) Handle(writer http.ResponseWriter, request *http.Request) {
 			return
 		}
 		if user.Settings.Nostr.PubKey != "" {
-			// json.Marshal escapes both values: the name comes from the
-			// query and keys stored before validation may hold anything
-			data, err := json.Marshal(map[string]map[string]string{
-				"names": {username: user.Settings.Nostr.PubKey},
+			// api.WriteResponse marshals with encoding/json, escaping both the
+			// query username and any legacy unvalidated pubkey.
+			err := api.WriteResponse(writer, nip05Response{
+				Names: map[string]string{username: user.Settings.Nostr.PubKey},
 			})
 			if err != nil {
-				api.NotFoundHandler(writer, err)
-				return
-			}
-			writer.Header().Set("Content-Type", "application/json")
-			_, err = writer.Write(data)
-			if err != nil {
-				log.Errorf("[NostrNip05] Failed responding to user %s", username)
+				log.Errorf("[NostrNip05] Failed responding to user %s: %v", username, err)
 			}
 		}
 	} else {

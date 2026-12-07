@@ -73,6 +73,7 @@ func WriteResponse(writer http.ResponseWriter, response interface{}) error {
 	if err != nil {
 		return err
 	}
+	writer.Header().Set("Content-Type", "application/json")
 	_, err = writer.Write(jsonResponse)
 	return err
 }

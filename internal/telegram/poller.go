@@ -56,7 +56,10 @@ func (p *ReactionPoller) Poll(b *tb.Bot, dest chan tb.Update, stop chan struct{}
 			// Check if this is a message_reaction update
 			if raw.Get("message_reaction").Exists() {
 				if p.bot != nil {
-					go p.bot.handleReaction(raw.Get("message_reaction"))
+					reaction := raw.Get("message_reaction")
+					goSafe("handleReaction", func() {
+						p.bot.handleReaction(reaction)
+					})
 				}
 				continue
 			}
