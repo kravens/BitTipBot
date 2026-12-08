@@ -4,13 +4,11 @@ import (
 	"math"
 	"math/rand"
 	"strings"
-	"time"
 )
 
-func init() {
-	rand.Seed(time.Now().UnixNano())
-}
-
+// The global math/rand generator seeds itself from the operating system (the
+// go line in go.mod is past 1.24, where rand.Seed became a no-op), so the IDs
+// made here are not predictable from the start time.
 var letterRunes = []rune("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ")
 
 func RandStringRunes(n int) string {
