@@ -11,6 +11,10 @@ import (
 	"gorm.io/gorm"
 )
 
+type nip05Response struct {
+	Names map[string]string `json:"names"`
+}
+
 type Nostr struct {
 	database *gorm.DB
 	bot      *telegram.TipBot
@@ -38,15 +42,13 @@ func (n Nostr) Handle(writer http.ResponseWriter, request *http.Request) {
 			return
 		}
 		if user.Settings.Nostr.PubKey != "" {
-			data := []byte(fmt.Sprintf(`{
-  "names":{
-    "%s":"%s"
-  }
-}
-`, username, user.Settings.Nostr.PubKey))
-			_, err = writer.Write(data)
+			// api.WriteResponse marshals with encoding/json, escaping both the
+			// query username and any legacy unvalidated pubkey.
+			err := api.WriteResponse(writer, nip05Response{
+				Names: map[string]string{username: user.Settings.Nostr.PubKey},
+			})
 			if err != nil {
-				log.Errorf("[NostrNip05] Failed responding to user %s", username)
+				log.Errorf("[NostrNip05] Failed responding to user %s: %v", username, err)
 			}
 		}
 	} else {

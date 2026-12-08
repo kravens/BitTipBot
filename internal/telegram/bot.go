@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"runtime/debug"
 	"sync"
 	"syscall"
 	"time"
@@ -157,4 +158,17 @@ func (bot *TipBot) Start() {
 	signal.Notify(exit, os.Interrupt, syscall.SIGTERM)
 	<-exit
 	bot.GracefulShutdown()
+}
+
+// goSafe runs fn in a new goroutine and recovers any panic so a background
+// handler cannot crash the bot process.
+func goSafe(name string, fn func()) {
+	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				log.Errorf("[%s] panic: %v\n%s", name, r, debug.Stack())
+			}
+		}()
+		fn()
+	}()
 }

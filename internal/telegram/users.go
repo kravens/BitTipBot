@@ -77,9 +77,7 @@ func (bot *TipBot) GetUserBalance(user *lnbits.User) (amount int64, err error) {
 
 	// Guard: never attempt to fetch balance with an empty invoice key.
 	// An empty Inkey means the user object is incomplete (e.g. loaded from a
-	// partial cache entry). Proceeding would cause LNbits to return "No Api Key
-	// provided" and the subsequent UpdateUserRecord call would overwrite the
-	// wallet keys stored in the DB with empty strings, breaking the account.
+	// partial cache entry) and LNbits would return "No Api Key provided".
 	if user.Wallet.Inkey == "" {
 		log.Warnf("[GetUserBalance] Skipping balance fetch for %s: wallet Inkey is empty (incomplete user object)",
 			GetUserStr(user.Telegram))
@@ -93,24 +91,24 @@ func (bot *TipBot) GetUserBalance(user *lnbits.User) (amount int64, err error) {
 		return
 	}
 
-	// Only update the balance field — never overwrite the wallet keys with the
-	// partial response from /api/v1/wallet (which does not return inkey/adminkey).
 	user.Wallet.Balance = wallet.Balance
-
-	err = UpdateUserRecord(user, *bot)
-	if err != nil {
-		return
+	if dbErr := UpdateUserBalance(user.Name, wallet.Balance, *bot); dbErr != nil {
+		// Storing wallet_balance in SQLite is advisory (the bot reads live
+		// balances from LNbits/cache), so a DB error must not fail the lookup.
+		log.Warnf("[GetUserBalance] could not persist balance for %s: %v", GetUserStr(user.Telegram), dbErr)
 	}
 	// msat to sat
 	amount = int64(wallet.Balance) / 1000
 	log.Debugf("[GetUserBalance] %s's balance: %d sat\n", GetUserStr(user.Telegram), amount)
 
 	// update user balance in cache
-	bot.Cache.Set(
-		fmt.Sprintf("%s_balance", user.Name),
-		amount,
-		&store.Options{Expiration: 1 * time.Hour},
-	)
+	if user.Name != "" && bot.Cache.GoCacheStore != nil {
+		bot.Cache.Set(
+			fmt.Sprintf("%s_balance", user.Name),
+			amount,
+			&store.Options{Expiration: 1 * time.Hour},
+		)
+	}
 	return
 }
 

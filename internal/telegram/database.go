@@ -318,9 +318,8 @@ func UpdateUserRecord(user *lnbits.User, bot TipBot) error {
 		return fmt.Errorf("user.Name is empty, refusing to save")
 	}
 
-	// Guard: never overwrite valid wallet keys with empty strings. This can
-	// happen when GetUserBalance calls UpdateUserRecord after receiving only a
-	// partial wallet response from /api/v1/wallet (which omits inkey/adminkey).
+	// Guard: never overwrite valid wallet keys with empty strings (e.g. from a
+	// partial user object loaded out of an incomplete cache entry).
 	//
 	// The ban state (banned flag and the "banned_" admin key) always comes from
 	// the database row. Callers may hold an old copy of the user, for example
@@ -375,6 +374,21 @@ func UpdateUserRecord(user *lnbits.User, bot TipBot) error {
 		updateCachedUser(user, bot)
 	}
 	return nil
+}
+
+// UpdateUserBalance updates only the stored wallet_balance column without
+// touching updated_at or any other column. Callers may pass an old copy of a
+// user (stored in invoice events, faucets or tickets), and bumping updated_at
+// would affect username-lookup ordering.
+func UpdateUserBalance(name string, balance int64, bot TipBot) error {
+	if name == "" {
+		return fmt.Errorf("user.Name is empty, refusing to update balance")
+	}
+	if bot.DB == nil || bot.DB.Users == nil {
+		return fmt.Errorf("users database is not initialized")
+	}
+	return bot.DB.Users.Model(&lnbits.User{}).Where("name = ?", name).
+		UpdateColumn("wallet_balance", balance).Error
 }
 
 // UpdateUserBan writes the ban state of the user (banned flag and admin key)

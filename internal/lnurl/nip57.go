@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	db "github.com/LightningTipBot/LightningTipBot/internal/database"
 	"github.com/LightningTipBot/LightningTipBot/internal/lnbits"
 
 	"github.com/nbd-wtf/go-nostr"
@@ -76,12 +77,11 @@ func (w Lnurl) checkZapRecipient(user *lnbits.User, p string) error {
 		}
 		return nil
 	}
-	var n int64
-	tx := w.database.Model(&lnbits.Settings{}).Where("nostr_pub_key = ? COLLATE NOCASE AND id <> ?", p, user.ID).Count(&n)
-	if tx.Error != nil {
-		return tx.Error
+	taken, err := db.NostrPubKeyTaken(w.database, p, user.ID)
+	if err != nil {
+		return err
 	}
-	if n > 0 {
+	if taken {
 		return fmt.Errorf("zap request p tag %s belongs to another user", p)
 	}
 	return nil

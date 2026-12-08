@@ -2,17 +2,25 @@ package telegram
 
 import (
 	"context"
+	"encoding/hex"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
 
 	"github.com/LightningTipBot/LightningTipBot/internal"
+	"github.com/LightningTipBot/LightningTipBot/internal/database"
 	"github.com/LightningTipBot/LightningTipBot/internal/netguard"
 	"github.com/LightningTipBot/LightningTipBot/internal/telegram/intercept"
 	"github.com/gorilla/websocket"
 	"github.com/nbd-wtf/go-nostr"
 	"github.com/nbd-wtf/go-nostr/nip19"
 	log "github.com/sirupsen/logrus"
+)
+
+var (
+	errNostrPrivateKey = errors.New("user entered nostr private key")
+	errInvalidNostrKey = errors.New("invalid nostr pubkey")
 )
 
 var (
@@ -23,6 +31,7 @@ var (
 	nostrAddedMessage           = "✅ *Nostr pubkey added.*"
 	nostrPrivateKeyErrorMessage = "🚫 This is not your public key but your private key! Very dangerous! Try again with your npub..."
 	nostrPublicKeyErrorMessage  = "🚫 There was an error decoding your public key."
+	nostrPubkeyTakenMessage     = "🚫 This public key is already registered by another user."
 )
 
 // maxRequestedRelays caps the relays taken from a zap request, so they can't
@@ -153,44 +162,37 @@ func (bot *TipBot) nostrHandler(ctx intercept.Context) (intercept.Context, error
 
 func (bot *TipBot) addNostrPubkeyHandler(ctx intercept.Context) (intercept.Context, error) {
 	m := ctx.Message()
-	splits := strings.Split(m.Text, " ")
-	splitlen := len(splits)
-	if splitlen < 3 {
+	splits := strings.Fields(m.Text)
+	if len(splits) < 3 {
 		return ctx, fmt.Errorf("not enough arguments")
 	}
-	nostrKeyInput := splits[2]
 
-	// parse input
-	if strings.HasPrefix(nostrKeyInput, "nsec") {
-		bot.trySendMessage(ctx.Message().Sender, nostrPrivateKeyErrorMessage)
-		return ctx, fmt.Errorf("user entered nostr private key")
-	}
-	// conver to hex
-	if strings.HasPrefix(nostrKeyInput, "npub") {
-		prefix, pubkey, err := nip19.Decode(nostrKeyInput)
-		if err != nil {
-			bot.trySendMessage(ctx.Message().Sender, nostrPublicKeyErrorMessage)
-			return ctx, fmt.Errorf("shouldn't error: %s", err)
+	pubkey, err := parseNostrPubkey(splits[2])
+	if err != nil {
+		if errors.Is(err, errNostrPrivateKey) {
+			bot.trySendMessage(m.Sender, nostrPrivateKeyErrorMessage)
+		} else {
+			bot.trySendMessage(m.Sender, nostrPublicKeyErrorMessage)
 		}
-		if prefix != "npub" {
-			bot.trySendMessage(ctx.Message().Sender, nostrPublicKeyErrorMessage)
-			return ctx, fmt.Errorf("returned invalid prefix")
-		}
-		nostrKeyInput = pubkey.(string)
+		return ctx, err
 	}
 
-	user, err := GetLnbitsUserWithSettings(m.Sender, *bot)
+	user, err := GetLnbitsUser(m.Sender, *bot)
 	if err != nil {
 		return ctx, err
 	}
-	// save node in db
-	user.Settings.Nostr.PubKey = nostrKeyInput
-	err = UpdateUserRecord(user, *bot)
-	if err != nil {
-		log.Errorf("[registerNodeHandler] could not update record of user %s: %v", GetUserStr(user.Telegram), err)
+	// A key belongs to one user. The LNURL server signs zap receipts for the
+	// key a user registered, so a second user with the same key could get
+	// receipts that name the first one.
+	if err := database.SetNostrPubKey(bot.DB.Users, user.ID, pubkey); err != nil {
+		if errors.Is(err, database.ErrNostrPubKeyTaken) {
+			bot.trySendMessage(m.Sender, nostrPubkeyTakenMessage)
+			return ctx, err
+		}
+		log.Errorf("[addNostrPubkeyHandler] could not update nostr pubkey of user %s: %v", GetUserStr(user.Telegram), err)
 		return ctx, err
 	}
-	bot.trySendMessage(ctx.Message().Sender, nostrAddedMessage)
+	bot.trySendMessage(m.Sender, nostrAddedMessage)
 	return ctx, nil
 }
 
@@ -226,4 +228,31 @@ func (bot *TipBot) getNostrHandler(ctx intercept.Context) (intercept.Context, er
 	}
 
 	return ctx, nil
+}
+
+// parseNostrPubkey accepts a bech32 npub or 64-character hex pubkey
+// (case-insensitive) and returns the canonical 64-character lowercase hex form.
+func parseNostrPubkey(input string) (string, error) {
+	key := strings.ToLower(strings.TrimSpace(input))
+	if strings.HasPrefix(key, "nsec") {
+		return "", errNostrPrivateKey
+	}
+	if strings.HasPrefix(key, "npub") {
+		prefix, decoded, err := nip19.Decode(key)
+		if err != nil || prefix != "npub" {
+			return "", errInvalidNostrKey
+		}
+		hexKey, ok := decoded.(string)
+		if !ok {
+			return "", errInvalidNostrKey
+		}
+		key = strings.ToLower(hexKey)
+	}
+	if len(key) != 64 {
+		return "", errInvalidNostrKey
+	}
+	if _, err := hex.DecodeString(key); err != nil {
+		return "", errInvalidNostrKey
+	}
+	return key, nil
 }
