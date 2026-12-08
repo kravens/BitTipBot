@@ -233,7 +233,7 @@ func (bot *TipBot) confirmPayHandler(ctx intercept.Context) (intercept.Context, 
 
 // payFailed tells the user that the payment of payData failed, in msg.
 func (bot *TipBot) payFailed(msg *tb.Message, payData *PayData) error {
-	err := fmt.Errorf(i18n.Translate(payData.LanguageCode, "invoiceUndefinedErrorMessage"))
+	err := fmt.Errorf("%s", i18n.Translate(payData.LanguageCode, "invoiceUndefinedErrorMessage"))
 	bot.tryEditMessage(msg, fmt.Sprintf(i18n.Translate(payData.LanguageCode, "invoicePaymentFailedMessage"), err.Error()), &tb.ReplyMarkup{})
 	return err
 }
