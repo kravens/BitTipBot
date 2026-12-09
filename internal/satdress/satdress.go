@@ -94,7 +94,7 @@ func MakeInvoice(params Params) (CheckInvoiceParams, error) {
 
 	Client, err := SetupHttpClient(params.Backend.getCert())
 	if err != nil {
-		log.Errorf(err.Error())
+		log.Errorf("%s", err.Error())
 		return CheckInvoiceParams{}, err
 	}
 
@@ -229,7 +229,7 @@ func CheckInvoice(params CheckInvoiceParams) (CheckInvoiceParams, error) {
 
 	Client, err := SetupHttpClient(params.Backend.getCert())
 	if err != nil {
-		log.Errorf(err.Error())
+		log.Errorf("%s", err.Error())
 		return CheckInvoiceParams{}, err
 	}
 
