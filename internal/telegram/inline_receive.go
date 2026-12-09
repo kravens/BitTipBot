@@ -281,6 +281,9 @@ func (bot *TipBot) inlineReceiveInvoice(ctx intercept.Context, inlineReceive *In
 		log.Errorln(errmsg)
 		return
 	}
+	// The request is now bound to this invoice. Leaving it active would let
+	// a later click pay it a second time, or create more invoices for it.
+	runtime.IgnoreError(inlineReceive.Inactivate(inlineReceive, bot.Bunt))
 
 	// create qr code
 	qr, err := qrcode.Encode(invoice.PaymentRequest, qrcode.Medium, 256)
